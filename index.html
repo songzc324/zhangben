@@ -228,6 +228,28 @@ nav button svg{width:22px;height:22px;}
 /* 分类图标：纯 CSS 圆角块 + 首字，不依赖 emoji 字体 */
 .cicon{width:38px;height:38px;border-radius:12px;display:flex;align-items:center;justify-content:center;
   font-size:15px;font-weight:600;color:#fff;margin-right:11px;flex-shrink:0;letter-spacing:0;}
+/* ===== 报表分类条可点（点开看该分类明细） ===== */
+.bar-row.tap{cursor:pointer;transition:opacity .15s;}
+.bar-row.tap:active{opacity:.55;}
+.bar-row .top .chev{color:var(--muted);font-size:14px;margin-left:2px;line-height:1;}
+/* ===== 分类明细弹层 ===== */
+.cat-sum{display:flex;justify-content:space-between;align-items:baseline;margin:2px 20px 8px;
+  padding:11px 14px;background:#f7f8fb;border-radius:12px;font-size:13px;color:var(--muted);}
+.cat-sum b{color:var(--text);font-size:16px;font-weight:600;font-variant-numeric:tabular-nums;}
+.cat-detail{margin:0 20px;padding-bottom:calc(22px + env(safe-area-inset-bottom));}
+.cat-detail .day-head{margin:14px 0 2px;}
+.mgroup{border-bottom:1px solid var(--line);}
+.mgroup:last-child{border-bottom:none;}
+.m-head{display:flex;align-items:center;gap:10px;padding:15px 2px;cursor:pointer;
+  -webkit-tap-highlight-color:transparent;user-select:none;transition:opacity .15s;}
+.m-head:active{opacity:.55;}
+.m-head .m-name{font-size:15px;font-weight:600;min-width:42px;}
+.m-head .m-stat{flex:1;text-align:right;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;}
+.m-head .m-arrow{width:8px;height:8px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);
+  transform:rotate(-45deg);transition:transform .2s;flex-shrink:0;margin-left:4px;}
+.mgroup.open .m-head .m-arrow{transform:rotate(45deg);}
+.m-body{display:none;padding:0 0 4px;}
+.mgroup.open .m-body{display:block;}
 </style>
 </head>
 <body>
@@ -1074,9 +1096,9 @@ function txRow(t){
     <div class="amt ${isE?'e':'i'}">${isE?'-':'+'}${fmtS(t.amount)}</div></div>`;
 }
 
-function bindTxActions(box){
+function bindTxActions(box, fromCat){
   box.querySelectorAll('.tx').forEach(el=>{
-    el.onclick = ()=> txDetail(el.dataset.id);
+    el.onclick = ()=> txDetail(el.dataset.id, fromCat);
   });
 }
 
@@ -1109,13 +1131,30 @@ function acctTxRow(t, acctId){
 }
 
 /* ---------- 流水详情 ---------- */
-function txDetail(id){
+/* 编辑/删除流水之后：如果是从分类明细点进来的，就回到那份明细（按最新数据重绘）；
+   否则照旧关掉弹层回页面。明细里删空或把分类改走后，该分类没了就直接回报表。 */
+function afterTxChanged(){
+  if(sheetMode==='editFromCat' && catCtx){
+    sheetMode = 'cat';
+    if(catDetailList(catCtx).length){
+      renderAll();             // 底下的报表同步刷新
+      paintCatDetail(true);    // 明细保持滚动位置重绘
+      return;
+    }
+  }
+  closeSheet(); renderAll();
+}
+
+function txDetail(id, fromCat){
   const t = DB.transactions.find(x=>x.id===id); if(!t) return;
+
+  if(fromCat) sheetMode = 'editFromCat';
+  else if(sheetMode !== 'editFromCat') sheetMode = 'plain';
 
   const bindDel = ()=>{ $('delTx').onclick = ()=> confirmSheet('确认删除？','删除后账户余额会自动回滚。', ()=>{
     DB.transactions = DB.transactions.filter(x=>x.id!==id);
-    save(true); closeSheet(); renderAll(); toast('已删除');
-  }); };
+    save(true); afterTxChanged(); toast('已删除');
+  }, sheetMode==='editFromCat' && catCtx ? { hold:true, onCancel:()=> txDetail(id, true) } : null); };
 
   /* 转账 / 余额调整：涉及两个账户或特殊语义，暂不支持编辑，仅可查看与删除 */
   if(t.type==='transfer' || t.type==='adjust'){
@@ -1175,7 +1214,7 @@ function txDetail(id){
       t.date = $('edDate').value || t.date;
       t.note = $('edNote').value.trim();
       recomputeAll();
-      save(true); closeSheet(); renderAll(); toast('已保存 ✓');
+      save(true); afterTxChanged(); toast('已保存 ✓');
     };
     bindDel();
   });
@@ -1755,7 +1794,9 @@ const CAT_RULES = {
     /* 宠物必须排在「医疗」之前：否则"宠物医院""狗疫苗""宠物保险"会被下面的医疗词抢走。
        词表里刻意不放裸「猫」「狗」（会误伤猫眼电影、狗不理包子），只放带语境的说法。 */
     ['宠物', ['宠物','猫咪','狗狗','小猫','小狗','养猫','养狗','遛狗','喂猫','喂狗','狗证','猫粮','狗粮','猫砂','狗绳','猫窝','狗窝','猫爬架','猫抓板','宠物粮','宠物食品','宠物零食','宠物用品','宠物玩具','宠物医院','宠物诊所','宠物医生','宠物疫苗','宠物保险','宠物美容','宠物洗澡','宠物寄养','宠物驱虫','驱虫','绝育']],
-    ['医疗', ['医院','看病','买药','体检','挂号','医疗','门诊','牙科','住院','药','药店','疫苗','配镜','针灸','康复','保健品','维生素','感冒药','消炎药','输液','牙套','正畸','化验','手术','复诊','中药','西药','眼科','口腔','急诊','核磁','B超','胃镜','心电图','CT','ct']],
+    /* 牙科／口腔：只补具体复合词（洗牙、补牙、根管治疗……），不补裸「牙」「矫正」，
+       以免误伤牙膏／牙刷／牙线（日用）与「矫正视力」之类。牙膏牙刷冲牙器漱口水仍归日用。 */
+    ['医疗', ['医院','看病','买药','体检','挂号','医疗','门诊','牙科','住院','药','药店','疫苗','配镜','针灸','康复','保健品','维生素','感冒药','消炎药','输液','牙套','正畸','化验','手术','复诊','中药','西药','眼科','口腔','急诊','核磁','B超','胃镜','心电图','CT','ct','洗牙','洁牙','洗牙费','超声波洗牙','喷砂洗牙','补牙','拔牙','种牙','种植牙','镶牙','烤瓷牙','牙冠','牙桥','嵌体','假牙','义齿','智齿','蛀牙','龋齿','根管','根管治疗','牙周','牙周治疗','牙龈','牙根','龈下刮治','牙结石','牙菌斑','牙片','拍牙片','涂氟','窝沟封闭','牙齿美白','牙贴面','牙脱敏','氟保护','牙疼','牙痛','看牙','看牙医','牙医','箍牙','矫牙','整牙','牙齿矫正']],
     ['学习', ['买书','课程','学费','培训','学习','教育','文具','考试','报名费','书','教材','参考书','辅导书','习题','试卷','中性笔','铅笔','橡皮','尺子','文具盒','打印','复印','打印费','版面费','知网','查重','学术会议','注册费','网课','考研','四六级','词典','字典','书包','讲义','资料','电脑','笔记本电脑','平板电脑','平板','键盘','鼠标','显示器','硬盘','U盘','移动硬盘','打印机','墨盒','扫描仪','扩展坞','内存条','显卡','Kindle','电子书','学习机','墨水','胶水','水彩','水笔','水彩笔','水粉','水写布']],
     ['服饰', ['衣服','裤子','买衣服','服饰','外套','裙子','帽子','鞋','T恤','衬衫','毛衣','羽绒服','大衣','卫衣','牛仔裤','内衣','内裤','袜子','围巾','手套','包包','背包','箱包','行李箱','首饰','眼镜','手表','皮带','腰带','运动鞋','皮鞋','拖鞋','凉鞋','靴子','睡衣','泳衣','墨镜','秋衣','秋裤']],
     ['日用', ['日用品','纸巾','卫生纸','抽纸','洗发水','沐浴露','牙膏','牙刷','毛巾','香皂','肥皂','洗手液','洗衣液','洗衣粉','洗洁精','清洁用品','垃圾袋','保鲜膜','雨伞','水杯','杯子','保温杯','碗','盘子','筷子','勺子','锅','菜刀','砧板','拖把','扫把','抹布','衣架','电池','灯泡','台灯','插座','充电器','充电宝','充电线','数据线','手机壳','耳机','剃须刀','指甲刀','护手霜','面霜','洗面奶','化妆品','护肤品','湿巾','口罩','创可贴','卫生巾','理发','剪头发','剪发','理发店','美发','烫发','染发','洗剪吹','护发','自拍杆','手机支架','贴膜','钢化膜','转接头','移动电源','洁面乳','洁面','洁面泡沫','洁面膏','洁面啫喱','洁面慕斯','洗颜','洗颜泥','洁颜','洗脸奶','卸妆','卸妆油','卸妆膏','卸妆棉','乳液','精华','精华液','眼霜','防晒霜','隔离霜','面膜','眼膜','磨砂膏','去角质','身体乳','润唇膏','唇膏','化妆棉','棉签','化妆刷','粉扑','美妆蛋','指甲油','发膜','发蜡','发胶','弹力素','剃须泡','止汗露','脱毛膏','修眉刀','粉刺针','牙线','冲牙器','吹风机','卷发棒','直发夹','美容仪','脱毛仪','洗衣凝珠','柔顺剂','衣物除菌液','洁厕灵','马桶清洁剂','厨房清洁剂','油污清洁剂','洗衣皂','消毒液','酒精','保鲜袋','保鲜盒','一次性餐具','纸杯','收纳盒','香薰','一次性手套','香水','花露水','爽肤水','化妆水','卸妆水','卸甲水','须后水','漱口水','柔肤水','保湿水','精华水','收敛水','祛痘水','水壶','热水袋','水桶','水盆','日用']],
@@ -1932,11 +1973,13 @@ function renderReport(){
   drawDailyChart(list, Number(y), Number(mo), days);
 
   // 分类排行
-  $('rBars').innerHTML = barList(list,'expense',exp,EXPENSE_CATS);
-  $('rIncomeBars').innerHTML = barList(list,'income',inc,INCOME_CATS);
+  $('rBars').innerHTML = barList(list,'expense',exp,EXPENSE_CATS,'m',curMonth);
+  $('rIncomeBars').innerHTML = barList(list,'income',inc,INCOME_CATS,'m',curMonth);
 }
 
-function barList(list, type, total, catDefs){
+/* scope/key 标明这条分类属于哪一期（月报 'm' + '2026-12'，年报 'y' + '2026'），
+   点分类条时据此取回同一批原始流水筛明细，保证「条上的金额」和「明细合计」同源。 */
+function barList(list, type, total, catDefs, scope, key){
   const map={};
   list.filter(t=>t.type===type).forEach(t=>{ map[t.cat]=(map[t.cat]||0)+num(t.amount); });
   const arr = Object.entries(map).sort((a,b)=>b[1]-a[1]);
@@ -1946,10 +1989,93 @@ function barList(list, type, total, catDefs){
   return arr.map(([cat,amt])=>{
     const pct = total? (amt/total*100):0;
     const w = max? (amt/max*100):0;
-    return `<div class="bar-row">
-      <div class="top"><span><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:${catColor(cat)};vertical-align:-2px;margin-right:6px;"></span>${esc(cat)}</span><span>${fmtS(amt)} <span class="pct">${pct.toFixed(1)}%</span></span></div>
+    return `<div class="bar-row tap" data-cat="${esc(cat)}" data-type="${type}" data-scope="${esc(scope||'')}" data-key="${esc(key||'')}">
+      <div class="top"><span><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:${catColor(cat)};vertical-align:-2px;margin-right:6px;"></span>${esc(cat)}</span><span>${fmtS(amt)} <span class="pct">${pct.toFixed(1)}%</span><span class="chev">›</span></span></div>
       <div class="track"><div class="fill" style="width:${w}%;background:${type==='expense'?'var(--expense)':'var(--income)'}"></div></div></div>`;
   }).join('');
+}
+
+/* ---------- 分类明细弹层（从月报 / 年报的分类条点进来） ----------
+   月报：按天分组直接列明细；
+   年报：先按月折叠（倒序，只列有数据的月份），点月份展开当月明细；
+   明细里点任意一条 → 进编辑流水，保存/删除后自动回到这份明细。 */
+let catCtx = null;        // 正在看的分类明细 { scope:'m'|'y', key, type, cat, open:Set(展开的月份) }
+let sheetMode = null;     // 当前弹层处于哪一层：null | 'plain' | 'cat' | 'editFromCat'
+
+function catPeriodLabel(ctx){
+  if(ctx.scope==='m') return `${+ctx.key.slice(0,4)}年${+ctx.key.slice(5,7)}月`;
+  return `${ctx.key}年`;
+}
+/* 与 barList 同源的筛选：同一批流水 + 同一个 type/cat，保证笔数金额对得上 */
+function catDetailList(ctx){
+  let src;
+  if(ctx.scope==='m') src = monthTx(ctx.key);
+  else { const [ys,ye] = yearRange(ctx.key); src = DB.transactions.filter(t=>inRange(t.date,ys,ye)); }
+  return src.filter(t=> t.type===ctx.type && t.cat===ctx.cat)
+            .sort((a,b)=> b.date.localeCompare(a.date) || b.ts - a.ts);
+}
+function catDetailBody(ctx, list){
+  const total = round2(list.reduce((s,t)=>s+num(t.amount),0));
+  let h = `<div class="cat-sum"><span>共 ${list.length} 笔</span><span>合计 <b>${fmt(total)}</b></span></div>`;
+
+  if(ctx.scope==='m'){
+    // 月报：按天倒序分组
+    let last = '';
+    list.forEach(t=>{
+      if(t.date !== last){
+        last = t.date;
+        const day = list.filter(x=>x.date===t.date);
+        const sum = round2(day.reduce((s,x)=>s+num(x.amount),0));
+        const wk = ['日','一','二','三','四','五','六'][new Date(t.date+'T00:00:00').getDay()];
+        h += `<div class="day-head"><span>${t.date.slice(5)} 周${wk}</span><span>${day.length} 笔 · ${fmt(sum)}</span></div>`;
+      }
+      h += txRow(t);
+    });
+    return h;
+  }
+
+  // 年报：按月倒序分组，默认收起
+  const order = [], map = {};
+  list.forEach(t=>{
+    const m = t.date.slice(0,7);
+    if(!map[m]){ map[m] = []; order.push(m); }
+    map[m].push(t);
+  });
+  order.sort().reverse();
+  order.forEach(m=>{
+    const arr = map[m];
+    const sum = round2(arr.reduce((s,x)=>s+num(x.amount),0));
+    const open = ctx.open.has(m);
+    h += `<div class="mgroup${open?' open':''}" data-m="${m}">
+      <div class="m-head"><span class="m-name">${+m.slice(5,7)}月</span><span class="m-stat">${arr.length} 笔 · ${fmt(sum)}</span><span class="m-arrow"></span></div>
+      <div class="m-body">${arr.map(txRow).join('')}</div>
+    </div>`;
+  });
+  return h;
+}
+/* 重绘分类明细内容（保存/删除返回时用 keepScroll 保留滚动位置） */
+function paintCatDetail(keepScroll){
+  const ctx = catCtx; if(!ctx) return;
+  const sc = keepScroll ? $('sheet').scrollTop : 0;
+  const title = ctx.cat + ' · ' + catPeriodLabel(ctx);
+  $('sheetBody').innerHTML = `<div class="sheet-head"><span class="title">${esc(title)}</span><button class="close" id="sheetClose">×</button></div>
+    <div class="cat-detail" id="catDetail">${catDetailBody(ctx, catDetailList(ctx))}</div>`;
+  $('sheetClose').onclick = closeSheet;
+  const box = $('catDetail');
+  box.onclick = e=>{
+    const head = e.target.closest('.m-head'); if(!head) return;
+    const g = head.parentElement, m = g.dataset.m;
+    if(ctx.open.has(m)) ctx.open.delete(m); else ctx.open.add(m);
+    g.classList.toggle('open', ctx.open.has(m));
+  };
+  bindTxActions(box, true);   // 明细里的单条点击 → 进编辑，编辑完还能回到这里
+  $('sheet').scrollTop = sc;
+}
+function openCatDetail(type, cat, scope, key){
+  catCtx = { scope, key, type, cat, open:new Set() };
+  sheetMode = 'cat';
+  openSheet(cat + ' · ' + catPeriodLabel(catCtx), '', null);   // 负责显示弹层 + 压一层历史
+  paintCatDetail(false);
 }
 
 /* 轻量 canvas 折线图 */
@@ -2010,8 +2136,8 @@ function renderYear(){
   $('yBal').textContent = fmt(round2(inc-exp));
   $('yYearLabel').textContent = curYear+'年';
   drawYearChart(list, Number(curYear));
-  $('yBars').innerHTML = barList(list,'expense',exp,EXPENSE_CATS);
-  $('yIncomeBars').innerHTML = barList(list,'income',inc,INCOME_CATS);
+  $('yBars').innerHTML = barList(list,'expense',exp,EXPENSE_CATS,'y',curYear);
+  $('yIncomeBars').innerHTML = barList(list,'income',inc,INCOME_CATS,'y',curYear);
 }
 
 function drawYearChart(list, year){
@@ -2479,14 +2605,56 @@ function importBackup(){
 }
 
 /* ---------- 通用弹层 ---------- */
+/* 弹层与浏览器历史栈：弹层开着时压一层历史记录，手机的系统返回（侧滑 / 返回键）
+   就会关掉弹层，而不是退出整个页面。只压一层：分类明细里再进「编辑流水」不另压，
+   按返回时由 popstate 处理成「退回明细」并把这一层补回去。 */
+let sheetDepth = 0;      // 当前占用的历史层数（0 或 1）
+let histSkip = 0;        // 代码主动回退的次数，等对应的 popstate 来抵消
+let pushPending = false; // 回退还没落地时又打开弹层：等 popstate 后再补压
+function histPush(){
+  sheetDepth++;
+  if(histSkip > 0){ pushPending = true; return; }   // 等上一次回退走完再压，免得被一起弹掉
+  history.pushState({ zb: sheetDepth }, '');
+}
+function histGoBack(n){
+  n = Math.min(n, sheetDepth);
+  if(n <= 0) return;
+  sheetDepth -= n;
+  histSkip++;
+  history.go(-n);
+}
+window.addEventListener('popstate', ()=>{
+  if(histSkip > 0){                        // 我们自己的回退，忽略
+    histSkip--;
+    if(pushPending){ pushPending = false; history.pushState({ zb: sheetDepth }, ''); }
+    return;
+  }
+  if(!$('sheet').classList.contains('show')){ sheetDepth = 0; return; }
+  if(sheetMode==='editFromCat' && catCtx){ // 编辑流水按返回 → 退回分类明细
+    sheetMode = 'cat';
+    sheetDepth = 1;
+    history.pushState({ zb: 1 }, '');
+    paintCatDetail(true);
+    return;
+  }
+  sheetDepth = 0; sheetMode = null; catCtx = null;
+  hideSheet();
+});
+function hideSheet(){ $('mask').classList.remove('show'); $('sheet').classList.remove('show'); }
 function openSheet(title, innerHTML, after){
+  if(!$('sheet').classList.contains('show') && sheetDepth===0) histPush();
   $('sheetBody').innerHTML = `<div class="sheet-head"><span class="title">${esc(title)}</span><button class="close" id="sheetClose">×</button></div>${innerHTML}`;
   $('mask').classList.add('show'); $('sheet').classList.add('show');
   $('sheetClose').onclick = closeSheet;
   if(after) setTimeout(after, 30);
 }
-function closeSheet(){ $('mask').classList.remove('show'); $('sheet').classList.remove('show'); }
-function confirmSheet(title, msg, onOk){
+function closeSheet(){
+  hideSheet();
+  sheetMode = null; catCtx = null;
+  if(sheetDepth > 0) histGoBack(sheetDepth);
+}
+function confirmSheet(title, msg, onOk, opts){
+  opts = opts || {};
   openSheet(title, `
     <div style="padding:0 20px 10px;font-size:14px;color:var(--muted);line-height:1.7;">${esc(msg)}</div>
     <div class="confirm-actions">
@@ -2494,8 +2662,9 @@ function confirmSheet(title, msg, onOk){
       <button class="btn-main" id="cfmYes" style="width:100%;margin:0;">确定</button>
     </div>
   `, ()=>{
-    $('cfmNo').onclick = closeSheet;
-    $('cfmYes').onclick = ()=>{ closeSheet(); onOk&&onOk(); };
+    $('cfmNo').onclick = ()=> opts.onCancel ? opts.onCancel() : closeSheet();
+    // hold：由 onOk 自己决定关不关（从分类明细删流水时要回到明细，不能先把弹层关了）
+    $('cfmYes').onclick = ()=>{ if(!opts.hold) closeSheet(); onOk&&onOk(); };
   });
 }
 
@@ -2540,6 +2709,12 @@ document.querySelectorAll('nav button').forEach(b=> b.onclick = ()=> goPage(b.da
 bindSearch();
 $('fab').onclick = ()=> openAddSheet();
 $('mask').onclick = closeSheet;
+/* 报表里的分类条点击 → 打开该分类明细（事件委托，每次重渲染报表都不用重绑） */
+document.addEventListener('click', e=>{
+  const row = e.target && e.target.closest ? e.target.closest('.bar-row[data-cat]') : null;
+  if(!row || !row.dataset.scope) return;
+  openCatDetail(row.dataset.type, row.dataset.cat, row.dataset.scope, row.dataset.key);
+});
 $('btnExport').onclick = exportBackup;
 $('btnImport').onclick = importBackup;
 $('btnStats').onclick = ()=>{
